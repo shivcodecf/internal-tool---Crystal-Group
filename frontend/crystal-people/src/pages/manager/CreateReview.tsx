@@ -7,10 +7,16 @@ import {
     Loader2,
     Send,
     CheckCircle2,
+    Sparkles,
 } from "lucide-react";
 
 import { supabase } from "../../lib/supabase";
 import { getStoredUser } from "../../lib/demoAuth";
+
+import {
+    generatePerformanceInsights,
+    type AIReviewInput,
+} from "../../lib/ai";
 
 interface Employee {
     id: string;
@@ -19,6 +25,20 @@ interface Employee {
 }
 
 type Score = 1 | 2 | 3 | 4 | 5;
+
+interface ReviewHistoryRow {
+    manager_id: string;
+    output_quality: number;
+    attendance: number;
+    teamwork: number;
+    comment: string;
+    review_month: string;
+}
+
+interface ManagerInfo {
+    id: string;
+    name: string;
+}
 
 const dimensions = [
     {
@@ -51,6 +71,15 @@ export default function CreateReview() {
 
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [employeeId, setEmployeeId] = useState("");
+
+    const [generatingFeedback, setGeneratingFeedback] =
+        useState(false);
+
+    const [aiFeedbackError, setAiFeedbackError] =
+        useState("");
+
+    const [aiDraftGenerated, setAiDraftGenerated] =
+        useState(false);
 
     const [scores, setScores] = useState<{
         output_quality: Score;
@@ -127,6 +156,131 @@ export default function CreateReview() {
         ) / 3;
 
     // Submit review
+
+    async function handleGenerateFeedback() {
+        setAiFeedbackError("");
+        setAiDraftGenerated(false);
+
+        if (!currentUser || currentUser.role !== "manager") {
+            setAiFeedbackError("Only managers can generate feedback.");
+            return;
+        }
+
+        if (!employeeId) {
+            setAiFeedbackError("Please select an employee first.");
+            return;
+        }
+
+        const employee = employees.find(
+            (item) => item.id === employeeId
+        );
+
+        if (!employee) {
+            setAiFeedbackError("Selected employee was not found.");
+            return;
+        }
+
+        setGeneratingFeedback(true);
+
+        try {
+            // 1. Fetch the employee's previous 11 reviews
+            const { data: historyData, error: historyError } =
+                await supabase
+                    .from("reviews")
+                    .select(`
+          manager_id,
+          output_quality,
+          attendance,
+          teamwork,
+          comment,
+          review_month
+        `)
+                    .eq("employee_id", employeeId)
+                    .order("review_month", { ascending: false })
+                    .order("created_at", { ascending: false })
+                    .limit(11);
+
+            if (historyError) throw historyError;
+
+            const history = (historyData ?? []) as ReviewHistoryRow[];
+
+            // 2. Fetch manager names
+            const managerIds = [
+                ...new Set(history.map((review) => review.manager_id)),
+            ];
+
+            let managers: ManagerInfo[] = [];
+
+            if (managerIds.length > 0) {
+                const { data: managerData, error: managerError } =
+                    await supabase
+                        .from("users")
+                        .select("id, name")
+                        .in("id", managerIds);
+
+                if (managerError) throw managerError;
+
+                managers = (managerData ?? []) as ManagerInfo[];
+            }
+
+            const managerMap = new Map(
+                managers.map((manager) => [
+                    manager.id,
+                    manager.name,
+                ])
+            );
+
+            // 3. Convert historical reviews into AI input
+            const historicalReviews: AIReviewInput[] = [...history]
+                .reverse()
+                .map((review) => ({
+                    reviewMonth: review.review_month,
+                    managerName:
+                        managerMap.get(review.manager_id) ?? "Unknown Manager",
+                    outputQuality: review.output_quality,
+                    attendance: review.attendance,
+                    teamwork: review.teamwork,
+                    feedback: review.comment,
+                }));
+
+            // 4. Include the manager's current assessment
+            const currentDraft: AIReviewInput = {
+                reviewMonth: `${reviewMonth}-01`,
+                managerName: currentUser.name,
+                outputQuality: scores.output_quality,
+                attendance: scores.attendance,
+                teamwork: scores.teamwork,
+                feedback:
+                    comment.trim() ||
+                    "No written feedback has been provided for the current draft.",
+            };
+
+            // 5. Generate feedback using the existing Edge Function
+            const result = await generatePerformanceInsights(
+                employee.name,
+                [...historicalReviews, currentDraft]
+            );
+
+            if (!result.suggestedFeedback?.trim()) {
+                throw new Error("AI did not generate a feedback suggestion.");
+            }
+
+            // 6. Put the generated draft in the feedback textarea
+            setComment(result.suggestedFeedback);
+            setAiDraftGenerated(true);
+
+        } catch (err) {
+            setAiFeedbackError(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to generate AI feedback."
+            );
+        } finally {
+            setGeneratingFeedback(false);
+        }
+    }
+
+
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
@@ -348,8 +502,8 @@ export default function CreateReview() {
                                                     }
                                                     aria-pressed={selected}
                                                     className={`flex h-12 w-12 items-center justify-center gap-1 rounded-xl border text-sm font-bold transition ${selected
-                                                            ? "border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-100"
-                                                            : "border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50"
+                                                        ? "border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-100"
+                                                        : "border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50"
                                                         }`}
                                                 >
                                                     {value}
@@ -371,6 +525,73 @@ export default function CreateReview() {
                         </div>
                     </section>
 
+
+
+                    {/* AI Feedback Assistant */}
+                    <section className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/80 to-white p-6 shadow-sm">
+
+                        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                            <div className="flex items-start gap-3">
+                                <div className="rounded-xl bg-blue-100 p-3 text-blue-700">
+                                    <Sparkles size={22} />
+                                </div>
+
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="font-bold text-slate-900">
+                                            AI Feedback Assistant
+                                        </h2>
+
+                                        <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                                            Gemini AI
+                                        </span>
+                                    </div>
+
+                                    <p className="mt-1 max-w-lg text-sm leading-6 text-slate-500">
+                                        Generate constructive feedback using current performance
+                                        scores and the employee's previous reviews.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={handleGenerateFeedback}
+                                disabled={!employeeId || generatingFeedback || loadingEmployees}
+                                className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-100 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {generatingFeedback ? (
+                                    <Loader2 size={17} className="animate-spin" />
+                                ) : (
+                                    <Sparkles size={17} />
+                                )}
+
+                                {generatingFeedback
+                                    ? "Generating..."
+                                    : "Generate AI Feedback"}
+                            </button>
+                        </div>
+
+                        {aiFeedbackError && (
+                            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                                {aiFeedbackError}
+                            </div>
+                        )}
+
+                        {aiDraftGenerated && (
+                            <div className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-700">
+                                <CheckCircle2 size={17} />
+                                AI feedback generated! You can edit it below.
+                            </div>
+                        )}
+
+                        <p className="mt-4 text-xs leading-5 text-slate-400">
+                            AI suggestions are drafts only. Review and edit them before
+                            submitting the performance review.
+                        </p>
+                    </section>
+
+
                     {/* Written feedback */}
                     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                         <h2 className="font-bold text-slate-900">
@@ -383,7 +604,10 @@ export default function CreateReview() {
 
                         <textarea
                             value={comment}
-                            onChange={(e) => setComment(e.target.value)}
+                            onChange={(e) => {
+                                setComment(e.target.value);
+                                setAiDraftGenerated(false);
+                            }}
                             placeholder="Describe the employee's achievements, strengths, areas for improvement and suggestions..."
                             rows={5}
                             maxLength={2000}

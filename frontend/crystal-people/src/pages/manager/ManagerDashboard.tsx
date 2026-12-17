@@ -418,13 +418,22 @@ export default function ManagerDashboard() {
                         })}
 
                         <div className="flex items-center justify-between rounded-xl px-3 py-3 text-sm font-medium text-slate-400">
-                            <span className="flex items-center gap-3">
-                                <Sparkles size={19} />
-                                AI Insights
-                            </span>
-                            <span className="text-[10px] font-semibold uppercase">
-                                Soon
-                            </span>
+                            <button
+                                onClick={() => {
+                                    setSidebarOpen(false);
+                                    navigate("/manager/ai-insights");
+                                }}
+                                className="flex w-full items-center justify-between rounded-xl px-3 py-3 text-sm font-medium text-slate-600 transition hover:bg-blue-50 hover:text-blue-700"
+                            >
+                                <span className="flex items-center gap-3">
+                                    <Sparkles size={19} />
+                                    AI Insights
+                                </span>
+
+                                <span className="rounded-full bg-blue-100 px-2 py-1 text-[10px] font-semibold text-blue-700">
+                                    AI
+                                </span>
+                            </button>
                         </div>
                     </nav>
                 </div>

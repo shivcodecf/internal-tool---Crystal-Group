@@ -10,6 +10,7 @@ import Login from "./pages/Login";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import CreateReview from "./pages/manager/CreateReview";
 import EmployeeDashboard from "./pages/employee/EmployeeDashboard";
+import ManagerAIInsights from "./pages/manager/ManagerAIInsights";
 
 import {
   getStoredUser,
@@ -84,6 +85,15 @@ function App() {
           element={
             <ProtectedRoute role="manager">
               <ManagerDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/manager/ai-insights"
+          element={
+            <ProtectedRoute role="manager">
+              <ManagerAIInsights />
             </ProtectedRoute>
           }
         />
