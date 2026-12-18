@@ -45,11 +45,16 @@ type DbReview = {
 
 type EmployeeSummary = Employee & {
     reviewCount: number;
+    myReviewCount: number;
     averageScore: number | null;
     latestReview: string | null;
 };
 
-type StatusFilter = "all" | "reviewed" | "pending";
+type StatusFilter =
+    | "all"
+    | "reviewedByMe"
+    | "pendingForMe";
+
 
 function getMonthRange() {
     const now = new Date();
@@ -244,6 +249,11 @@ export default function ManagerDashboard() {
                 (review) => review.employee_id === employee.id
             );
 
+            // Reviews submitted by the currently logged-in manager
+            const myReviews = employeeReviews.filter(
+                (review) => review.manager_id === currentUser?.id
+            );
+
             const totalScore = employeeReviews.reduce(
                 (sum, review) =>
                     sum +
@@ -261,12 +271,12 @@ export default function ManagerDashboard() {
             return {
                 ...employee,
                 reviewCount: employeeReviews.length,
+                myReviewCount: myReviews.length,
                 averageScore,
-                latestReview:
-                    employeeReviews[0]?.created_at ?? null,
+                latestReview: employeeReviews[0]?.created_at ?? null,
             };
         });
-    }, [employees, reviews]);
+    }, [employees, reviews, currentUser?.id]);
 
     // Dashboard statistics
     const reviewedEmployees = employeeSummaries.filter(
@@ -301,10 +311,10 @@ export default function ManagerDashboard() {
 
             const matchesStatus =
                 statusFilter === "all" ||
-                (statusFilter === "reviewed" &&
-                    employee.reviewCount > 0) ||
-                (statusFilter === "pending" &&
-                    employee.reviewCount === 0);
+                (statusFilter === "reviewedByMe" &&
+                    employee.myReviewCount > 0) ||
+                (statusFilter === "pendingForMe" &&
+                    employee.myReviewCount === 0);
 
             return matchesSearch && matchesStatus;
         }
@@ -751,21 +761,25 @@ export default function ManagerDashboard() {
                                 </div>
 
                                 <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
-                                    {(
-                                        ["all", "reviewed", "pending"] as StatusFilter[]
-                                    ).map((filter) => (
+                                    {([
+                                        { value: "all", label: "All" },
+                                        { value: "reviewedByMe", label: "Reviewed by me" },
+                                        { value: "pendingForMe", label: "Pending for me" },
+                                    ] as const).map((filter) => (
                                         <button
-                                            key={filter}
-                                            onClick={() => setStatusFilter(filter)}
-                                            className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition sm:text-sm ${statusFilter === filter
-                                                ? "bg-white text-blue-700 shadow-sm"
-                                                : "text-slate-500 hover:text-slate-900"
+                                            key={filter.value}
+                                            onClick={() => setStatusFilter(filter.value)}
+                                            className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${statusFilter === filter.value
+                                                    ? "bg-white text-blue-700 shadow-sm"
+                                                    : "text-slate-500 hover:text-slate-900"
                                                 }`}
                                         >
-                                            {filter}
+                                            {filter.label}
                                         </button>
                                     ))}
                                 </div>
+
+
                             </div>
 
                             {/* Employee table */}
@@ -856,19 +870,27 @@ export default function ManagerDashboard() {
                                                         {formatDate(employee.latestReview)}
                                                     </td>
 
+
+
                                                     <td className="px-6 py-4">
-                                                        {employee.reviewCount > 0 ? (
-                                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-                                                                <CheckCircle2 size={13} />
-                                                                Reviewed
+                                                        {employee.myReviewCount > 0 ? (
+                                                            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                                                                {employee.reviewCount > employee.myReviewCount
+                                                                    ? "Reviewed by you + others"
+                                                                    : "Reviewed by you"}
+                                                            </span>
+                                                        ) : employee.reviewCount > 0 ? (
+                                                            <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                                                                Reviewed by another manager
                                                             </span>
                                                         ) : (
-                                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
-                                                                <Clock3 size={13} />
+                                                            <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
                                                                 Pending
                                                             </span>
                                                         )}
                                                     </td>
+
+
                                                 </tr>
                                             ))
                                         )}
